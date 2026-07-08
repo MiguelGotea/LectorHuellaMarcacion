@@ -47,46 +47,53 @@ def _find_tool(name: str) -> str:
 try:
     MINDTCT  = _find_tool('mindtct')
     BOZORTH3 = _find_tool('bozorth3')
+    CWSQ     = _find_tool('cwsq')
     NFIQ     = shutil.which('nfiq') or _find_tool('nfiq') if any(
         os.path.isfile(os.path.join(d, 'nfiq')) for d in _NBIS_SEARCH_DIRS
     ) else None
-    log.info(f"NBIS encontrado — mindtct={MINDTCT} bozorth3={BOZORTH3} nfiq={NFIQ}")
+    log.info(f"NBIS encontrado — mindtct={MINDTCT} bozorth3={BOZORTH3} cwsq={CWSQ} nfiq={NFIQ}")
 except RuntimeError as e:
     log.warning(f"NBIS no disponible al importar: {e}")
-    MINDTCT = BOZORTH3 = NFIQ = None
+    MINDTCT = BOZORTH3 = CWSQ = NFIQ = None
 
-
-# ── Conversión RAW → PGM ─────────────────────────────────────────
-
-def _raw_to_pgm(raw_bytes: bytes) -> bytes:
-    if len(raw_bytes) != IMG_BYTES:
-        raise ValueError(
-            f"Tamaño incorrecto: esperaba {IMG_BYTES} bytes, recibí {len(raw_bytes)}"
-        )
-    header = f"P5\n{IMG_WIDTH} {IMG_HEIGHT}\n255\n".encode()
-    return header + raw_bytes
-
-
-# ── Extracción de minucias ────────────────────────────────────────
 
 def extract_minutiae(raw_bytes: bytes) -> dict:
     """
     Extrae minucias XYT de una imagen cruda 384×289 usando mindtct.
     Returns: {'xyt': str, 'calidad': int}
     """
+    if len(raw_bytes) != IMG_BYTES:
+        raise ValueError(
+            f"Tamaño incorrecto: esperaba {IMG_BYTES} bytes, recibí {len(raw_bytes)}"
+        )
+
     # Resolver ruta en tiempo de ejecución por si PATH cambia
     mindtct_bin = MINDTCT or _find_tool('mindtct')
+    cwsq_bin = CWSQ or _find_tool('cwsq')
 
     with tempfile.TemporaryDirectory(prefix='huella_') as tmpdir:
-        pgm_path  = os.path.join(tmpdir, 'h.pgm')
+        raw_path  = os.path.join(tmpdir, 'h.raw')
+        wsq_path  = os.path.join(tmpdir, 'h.wsq')
         base_path = os.path.join(tmpdir, 'h')
 
-        with open(pgm_path, 'wb') as f:
-            f.write(_raw_to_pgm(raw_bytes))
+        with open(raw_path, 'wb') as f:
+            f.write(raw_bytes)
+
+        # Convertir RAW a WSQ usando cwsq para que NBIS lo procese correctamente
+        cmd_cwsq = [
+            cwsq_bin, ".75", "wsq", raw_path,
+            "-raw_in", f"{IMG_WIDTH},{IMG_HEIGHT},8,500"
+        ]
+        try:
+            subprocess.run(cmd_cwsq, capture_output=True, text=True, check=True, timeout=10)
+        except subprocess.CalledProcessError as e:
+            raise RuntimeError(f"cwsq falló (rc={e.returncode}): {e.stderr[:300]}")
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("cwsq tardó más de 10 segundos")
 
         try:
             result = subprocess.run(
-                [mindtct_bin, pgm_path, base_path],
+                [mindtct_bin, wsq_path, base_path],
                 capture_output=True, text=True, timeout=30
             )
         except subprocess.TimeoutExpired:
@@ -104,7 +111,7 @@ def extract_minutiae(raw_bytes: bytes) -> dict:
         with open(xyt_path, 'r') as f:
             xyt_content = f.read().strip()
 
-        calidad = _calidad_nfiq(pgm_path)
+        calidad = _calidad_nfiq(wsq_path)
         n = len([l for l in xyt_content.splitlines() if l.strip()])
         log.info(f"mindtct: {n} minucias extraídas, calidad={calidad}")
 
