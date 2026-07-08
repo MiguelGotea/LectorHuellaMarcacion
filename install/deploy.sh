@@ -20,6 +20,9 @@ echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━�
 echo -e "${YELLOW}  Primer Setup: Lector Huella Marcación         ${NC}"
 echo -e "${YELLOW}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 
+# ── Cargar PATH de NBIS si existe ────────────────────────────────
+[ -f /etc/profile.d/nbis.sh ] && source /etc/profile.d/nbis.sh
+
 # ── Verificar NBIS ───────────────────────────────────────────────
 echo "[1/4] Verificando NBIS..."
 if ! command -v mindtct &>/dev/null || ! command -v bozorth3 &>/dev/null; then
@@ -29,6 +32,7 @@ if ! command -v mindtct &>/dev/null || ! command -v bozorth3 &>/dev/null; then
 fi
 echo -e "      ${GREEN}✓ mindtct: $(which mindtct)${NC}"
 echo -e "      ${GREEN}✓ bozorth3: $(which bozorth3)${NC}"
+
 
 # ── Python venv ──────────────────────────────────────────────────
 echo "[2/4] Configurando Python venv..."
