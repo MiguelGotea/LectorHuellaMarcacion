@@ -1,0 +1,17 @@
+[Unit]
+Description=Lector Huella Marcacion — FastAPI biometric service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/lector-huella-marcacion
+EnvironmentFile=/opt/lector-huella-marcacion/.env
+ExecStart=/opt/lector-huella-marcacion/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8889 --workers 2
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

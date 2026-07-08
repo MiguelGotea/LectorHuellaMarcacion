@@ -1,0 +1,86 @@
+name: 🚀 Deploy lector-huella-marcacion → VPS DigitalOcean
+
+# ════════════════════════════════════════════════════════════
+#  PRIMER DEPLOY (ejecutar solo 1 vez via SSH):
+#    ssh root@198.211.97.243
+#    mkdir -p /opt/lector-huella-marcacion
+#    # Hacer el primer push a main para que GitHub Actions sincronice
+#    cd /opt/lector-huella-marcacion
+#    bash install/install_nbis.sh   ← solo la primera vez (tarda ~15 min)
+#    bash install/deploy.sh
+#
+#  Secrets requeridos en GitHub (Settings → Secrets → Actions):
+#    DO_HOST     = 198.211.97.243
+#    DO_USER     = root
+#    DO_SSH_KEY  = (contenido de la llave privada SSH id_ed25519)
+#    DO_PATH     = /opt/lector-huella-marcacion
+#
+#  Después del primer setup: solo push a main. Cero SSH para código.
+# ════════════════════════════════════════════════════════════
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: 📥 Checkout código
+      uses: actions/checkout@v4
+
+    - name: 🔑 Configurar SSH
+      uses: webfactory/ssh-agent@v0.8.0
+      with:
+        ssh-private-key: ${{ secrets.DO_SSH_KEY }}
+
+    - name: 📤 Deploy código → VPS
+      run: |
+        rsync -avz \
+          --exclude='.git/' \
+          --exclude='.github/' \
+          --exclude='.scripts/' \
+          --exclude='.gitignore' \
+          --exclude='venv/' \
+          --exclude='__pycache__/' \
+          --exclude='*.pyc' \
+          --exclude='.env' \
+          -e "ssh -o StrictHostKeyChecking=no" \
+          ./ \
+          ${{ secrets.DO_USER }}@${{ secrets.DO_HOST }}:${{ secrets.DO_PATH }}/
+
+    - name: 🔄 Actualizar dependencias y reiniciar servicio
+      run: |
+        ssh -o StrictHostKeyChecking=no ${{ secrets.DO_USER }}@${{ secrets.DO_HOST }} << 'EOF'
+          set -e
+          cd ${{ secrets.DO_PATH }}
+
+          if [ -d "venv" ]; then
+            venv/bin/pip install -r requirements.txt --quiet
+
+            cp install/systemd/lector-huella-marcacion.service \
+               /etc/systemd/system/lector-huella-marcacion.service
+            systemctl daemon-reload
+            systemctl restart lector-huella-marcacion
+            sleep 3
+
+            echo "--- Estado del servicio ---"
+            systemctl status lector-huella-marcacion --no-pager -l || true
+
+            echo "--- Health check ---"
+            curl -s http://localhost:8889/health || true
+          else
+            echo "⚠️  Primer deploy detectado (no existe venv)."
+            echo "👉 Conectate por SSH al VPS y ejecuta:"
+            echo "   cd ${{ secrets.DO_PATH }} && bash install/install_nbis.sh"
+            echo "   bash install/deploy.sh"
+          fi
+        EOF
+
+    - name: ✅ Deploy completado
+      run: |
+        echo "✅ lector-huella-marcacion desplegado correctamente"
+        echo "📁 Ruta VPS: ${{ secrets.DO_PATH }}"
+        echo "🌐 VPS IP: ${{ secrets.DO_HOST }}:8889"
+        echo "📊 Ver logs: journalctl -u lector-huella-marcacion -f"
